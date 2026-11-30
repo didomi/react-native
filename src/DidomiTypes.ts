@@ -82,6 +82,7 @@ export enum DidomiEventType {
     HIDE_WIDGET = "on_hide_widget",
     WIDGET_SWITCH_LAYER = "on_widget_switch_layer",
     WIDGET_CUSTOM_ACTION = "on_widget_custom_action",
+    WIDGET_ERROR = "on_widget_error",
 }
 
 export interface Vendor {
@@ -239,6 +240,11 @@ export interface SyncReadyEvent {
   organizationUserId: string;
   statusApplied: boolean;
   syncAcknowledged: () => Promise<boolean>;
+}
+
+export interface WidgetErrorEvent {
+  widgetId: string | null;
+  reason: string;
 }
 
 export interface IntegrationErrorEvent {

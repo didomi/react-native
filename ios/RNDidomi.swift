@@ -853,7 +853,8 @@ extension RNDidomi {
                 "on_show_widget",
                 "on_hide_widget",
                 "on_widget_switch_layer",
-                "on_widget_custom_action"
+                "on_widget_custom_action",
+                "on_widget_error"
         ])
         vendorStatusListeners.forEach {
             eventsSet.insert("on_vendor_status_change_\($0)")
@@ -1073,6 +1074,14 @@ extension RNDidomi {
                 "customActionId": event.customActionID
             ]
             self?.dispatchEvent(withName: "on_widget_custom_action", body: result)
+        }
+
+        didomiEventListener.onWidgetError = { [weak self] event in
+            let result: [String: Any] = [
+                "widgetId": event.widgetID as Any? ?? NSNull(),
+                "reason": event.reason
+            ]
+            self?.dispatchEvent(withName: "on_widget_error", body: result)
         }
 
         Didomi.shared.addEventListener(listener: didomiEventListener)

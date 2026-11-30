@@ -268,6 +268,8 @@ class DidomiModule(reactContext: ReactApplicationContext) : DidomiModuleSpec(rea
          * A custom action button was clicked in a widget
          */
         override fun widgetCustomAction(event: WidgetCustomActionEvent) = prepareWidgetCustomActionEvent(event)
+
+        override fun widgetError(event: WidgetErrorEvent) = prepareWidgetErrorEvent(event)
     }
 
     private val vendorStatusListeners: MutableSet<String> = mutableSetOf()
@@ -1340,6 +1342,15 @@ class DidomiModule(reactContext: ReactApplicationContext) : DidomiModuleSpec(rea
             putString("widgetId", event.widgetId)
             putString("layerName", event.layerName)
             putString("targetLayerName", event.targetLayerName)
+        }
+        prepareEvent(eventName, params)
+    }
+
+    private fun prepareWidgetErrorEvent(event: WidgetErrorEvent) {
+        val eventName = EventTypes.WIDGET_ERROR.event
+        val params = WritableNativeMap().apply {
+            putString("widgetId", event.widgetId)
+            putString("reason", event.reason)
         }
         prepareEvent(eventName, params)
     }

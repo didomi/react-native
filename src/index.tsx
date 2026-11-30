@@ -20,5 +20,6 @@ export {
     ShowWidgetEvent,
     WidgetSwitchLayerEvent,
     WidgetCustomActionEvent,
+    WidgetErrorEvent,
     DidomiWidgetParameters
 } from './DidomiTypes';
