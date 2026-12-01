@@ -69,6 +69,7 @@ function App() {
     registerListener(DidomiEventType.HIDE_WIDGET);
     registerListener(DidomiEventType.WIDGET_SWITCH_LAYER);
     registerListener(DidomiEventType.WIDGET_CUSTOM_ACTION);
+    registerListener(DidomiEventType.WIDGET_ERROR);
 
     Didomi.onReady().then(() => {
       console.log('ready');

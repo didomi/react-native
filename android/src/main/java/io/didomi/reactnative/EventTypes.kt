@@ -74,5 +74,6 @@ enum class EventTypes(val event: String) {
     SHOW_WIDGET("on_show_widget"),
     HIDE_WIDGET("on_hide_widget"),
     WIDGET_SWITCH_LAYER("on_widget_switch_layer"),
-    WIDGET_CUSTOM_ACTION("on_widget_custom_action")
+    WIDGET_CUSTOM_ACTION("on_widget_custom_action"),
+    WIDGET_ERROR("on_widget_error")
 }
