@@ -1382,6 +1382,8 @@ class DidomiModule(reactContext: ReactApplicationContext) : DidomiModuleSpec(rea
      * When the method is not available, the WebView is destroyed instead of cleaned up, and Back is only consumed.
      * @return true if the method was called
      */
+    // TODO: Once the Android SDK keeps DidomiConsentWebView (CMP-7452), reference it directly: cast the view and call
+    // cleanup() / handleBackNavigation() instead of calling them by name, and remove the fallbacks.
     private fun callConsentViewMethod(view: View, methodName: String): Boolean {
         return try {
             view.javaClass.getMethod(methodName).invoke(view)
