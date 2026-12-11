@@ -7,7 +7,7 @@ require "tmpdir"
 package = JSON.parse(File.read(File.join(__dir__, "package.json")))
 
 # Version of the native Didomi iOS SDK
-didomi_ios_sdk_version = "2.55.1"
+didomi_ios_sdk_version = "2.56.0"
 
 # The Didomi iOS SDK is only released on Swift Package Manager (CocoaPods Trunk is read-only since December 2026).
 # Pods can't make Xcode embed a Swift package binary in the app, so we download the XCFramework referenced by
