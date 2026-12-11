@@ -15,6 +15,10 @@ class RNDidomi: RCTEventEmitter {
     private var pendingConsentController: UIViewController?
     /// Consent UIs presented by `showConsentUI`
     private var displayedConsentControllers: [UIViewController] = []
+    /// True when the SDK was initialized with `handleConsentUIAutomatically = false`. In automatic mode, the iOS SDK also
+    /// triggers `onConsentUIFinished` (e.g. standalone preferences closed): the consent UI events are then ignored,
+    /// as on Android where they are only triggered in manual mode.
+    private var isManualConsentUIMode = false
 
     override init() {
         didomiEventListener = EventListener()
@@ -71,6 +75,7 @@ class RNDidomi: RCTEventEmitter {
             countryCode: countryCode,
             regionCode: regionCode
         )
+        isManualConsentUIMode = false
         Didomi.shared.initialize(parameters)
 
         resolve(0)
@@ -92,6 +97,7 @@ class RNDidomi: RCTEventEmitter {
                 Didomi.shared.setUserAgent(name: userAgentName, version: userAgentVersion)
             }
             
+            isManualConsentUIMode = (try? jsonParameters.toJSON()["handleConsentUIAutomatically"] as? Bool) == false
             Didomi.shared.initialize(parameters)
             resolve(0)
         } catch {
@@ -1101,12 +1107,14 @@ extension RNDidomi {
         }
 
         didomiEventListener.onConsentUIReady = { [weak self] event in
+            guard self?.isManualConsentUIMode == true else { return }
             self?.runOnMainThread {
                 self?.onConsentUIReady(controller: event?.viewController)
             }
         }
 
         didomiEventListener.onConsentUIFinished = { [weak self] event in
+            guard self?.isManualConsentUIMode == true else { return }
             self?.runOnMainThread {
                 self?.onConsentUIFinished(controller: event?.viewController)
             }
@@ -1137,16 +1145,33 @@ extension RNDidomi {
             if pendingConsentController === controller {
                 pendingConsentController = nil
             }
-            // Dismiss only what the bridge presented, before forwarding the event. The SDK also triggers this event
-            // for controllers it presented itself (e.g. preferences in automatic mode), and dismissing one of them
-            // makes it trigger the event again. Forget the controller before dismissing it for the same reason.
+            // Dismiss only what the bridge presented, before forwarding the event, and forget it before dismissing it:
+            // dismissing a controller of the SDK can make it trigger this event again
             if let index = displayedConsentControllers.firstIndex(where: { $0 === controller }) {
                 displayedConsentControllers.remove(at: index)
-                // Ask the presenting controller: dismissing a controller that presented another one would only dismiss the latter
-                controller.presentingViewController?.dismiss(animated: true)
+                dismissConsentController(controller)
             }
+        } else {
+            // No controller in the event: end the whole session
+            pendingConsentController = nil
+            let controllers = displayedConsentControllers
+            displayedConsentControllers.removeAll()
+            controllers.forEach { dismissConsentController($0) }
         }
         dispatchEvent(withName: "on_consent_ui_finished", body: "")
+    }
+
+    /// Dismiss a consent UI presented by the bridge, once its presentation is over if it is still animating
+    private func dismissConsentController(_ controller: UIViewController) {
+        if let coordinator = controller.transitionCoordinator {
+            coordinator.animate(alongsideTransition: nil) { [weak self] _ in self?.dismissConsentController(controller) }
+            return
+        }
+        // Ask the presenting controller: dismissing a controller that presented another one would only dismiss the latter.
+        // This also dismisses the controllers presented over it, whose finished event the SDK may skip: forget them
+        controller.presentingViewController?.dismiss(animated: true) { [weak self] in
+            self?.displayedConsentControllers.removeAll { $0.presentingViewController == nil }
+        }
     }
 
     private func isDisplayingConsentUI() -> Bool {
@@ -1165,9 +1190,20 @@ extension RNDidomi {
             print("Didomi - showConsentUI: no view controller to present the consent UI")
             return
         }
-        presenter.present(controller, animated: true)
+        // UIKit rejects a presentation while the top-most controller is being presented or dismissed:
+        // present once the transition is over (e.g. the notice being closed when the preferences are opened)
+        if let coordinator = presenter.transitionCoordinator ?? presenter.presentedViewController?.transitionCoordinator {
+            coordinator.animate(alongsideTransition: nil) { [weak self] _ in self?.presentPendingConsentUI() }
+            return
+        }
         displayedConsentControllers.removeAll { $0.presentingViewController == nil }
         displayedConsentControllers.append(controller)
+        // The controller stays pending until it is displayed, so that a failed presentation can be retried
+        presenter.present(controller, animated: true) { [weak self] in
+            if self?.pendingConsentController === controller {
+                self?.pendingConsentController = nil
+            }
+        }
     }
 
     /// Observation state works with both the legacy bridge and Bridgeless mode.
