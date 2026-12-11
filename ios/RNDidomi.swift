@@ -1190,10 +1190,16 @@ extension RNDidomi {
             print("Didomi - showConsentUI: no view controller to present the consent UI")
             return
         }
-        // UIKit rejects a presentation while the top-most controller is being presented or dismissed:
-        // present once the transition is over (e.g. the notice being closed when the preferences are opened)
+        // UIKit rejects a presentation while the top-most controller is being presented or dismissed: present once the
+        // transition is over: retry on the next main loop turn, once UIKit has updated the hierarchy
         if let coordinator = presenter.transitionCoordinator ?? presenter.presentedViewController?.transitionCoordinator {
-            coordinator.animate(alongsideTransition: nil) { [weak self] _ in self?.presentPendingConsentUI() }
+            coordinator.animate(alongsideTransition: nil) { [weak self] _ in
+                DispatchQueue.main.async { self?.presentPendingConsentUI() }
+            }
+            return
+        }
+        if presenter.isBeingPresented || presenter.isBeingDismissed || presenter.presentedViewController != nil {
+            DispatchQueue.main.async { [weak self] in self?.presentPendingConsentUI() }
             return
         }
         displayedConsentControllers.removeAll { $0.presentingViewController == nil }
