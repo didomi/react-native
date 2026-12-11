@@ -9,6 +9,10 @@ jest.mock('../specs/NativeDidomi', () => ({
     showWidget: jest.fn(),
     hideWidget: jest.fn(),
     isWidgetVisible: jest.fn(),
+    showConsentUI: jest.fn(),
+    initializeWithParameters: jest.fn(),
+    addListener: jest.fn(),
+    removeListeners: jest.fn(),
   },
 }));
 
@@ -162,5 +166,32 @@ describe('isWidgetVisible', () => {
     RNDidomi.isWidgetVisible.mockResolvedValue(false);
     await expect(Didomi.isWidgetVisible('widget_cpra')).resolves.toBe(false);
     expect(RNDidomi.isWidgetVisible).toHaveBeenCalledWith('widget_cpra');
+  });
+});
+
+describe('showConsentUI', () => {
+  it('calls the native module', async () => {
+    RNDidomi.showConsentUI.mockResolvedValue(0);
+    await Didomi.showConsentUI();
+    expect(RNDidomi.showConsentUI).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('initializeWithParameters', () => {
+  beforeEach(() => {
+    RNDidomi.initializeWithParameters.mockReset();
+    RNDidomi.initializeWithParameters.mockResolvedValue(0);
+  });
+
+  it.each([true, false])('forwards handleConsentUIAutomatically: %s', async (handleConsentUIAutomatically) => {
+    await Didomi.initializeWithParameters({ apiKey: 'api-key', handleConsentUIAutomatically });
+    const jsonParameters = RNDidomi.initializeWithParameters.mock.calls[0][2];
+    expect(JSON.parse(jsonParameters).handleConsentUIAutomatically).toBe(handleConsentUIAutomatically);
+  });
+
+  it('keeps handleConsentUIAutomatically undefined by default', async () => {
+    await Didomi.initializeWithParameters({ apiKey: 'api-key' });
+    const jsonParameters = RNDidomi.initializeWithParameters.mock.calls[0][2];
+    expect(JSON.parse(jsonParameters)).not.toHaveProperty('handleConsentUIAutomatically');
   });
 });

@@ -11,6 +11,14 @@ class RNDidomi: RCTEventEmitter {
     var syncAcknowledgedCallbacks: Dictionary<Int, (() -> Bool)> = [:]
     private var syncAcknowledgedCallbackIndex: Int = 0
     private var hasListeners = false
+    /// Consent UI received with the last `onConsentUIReady` event, presented by `showConsentUI` (manual mode)
+    private var pendingConsentController: UIViewController?
+    /// Consent UIs presented by `showConsentUI`
+    private var displayedConsentControllers: [UIViewController] = []
+    /// True when the SDK was initialized with `handleConsentUIAutomatically = false`. In automatic mode, the iOS SDK also
+    /// triggers `onConsentUIFinished` (e.g. standalone preferences closed): the consent UI events are then ignored,
+    /// as on Android where they are only triggered in manual mode.
+    private var isManualConsentUIMode = false
 
     override init() {
         didomiEventListener = EventListener()
@@ -67,6 +75,7 @@ class RNDidomi: RCTEventEmitter {
             countryCode: countryCode,
             regionCode: regionCode
         )
+        isManualConsentUIMode = false
         Didomi.shared.initialize(parameters)
 
         resolve(0)
@@ -88,6 +97,7 @@ class RNDidomi: RCTEventEmitter {
                 Didomi.shared.setUserAgent(name: userAgentName, version: userAgentVersion)
             }
             
+            isManualConsentUIMode = (try? jsonParameters.toJSON()["handleConsentUIAutomatically"] as? Bool) == false
             Didomi.shared.initialize(parameters)
             resolve(0)
         } catch {
@@ -416,6 +426,15 @@ class RNDidomi: RCTEventEmitter {
     @objc(isWidgetVisible:resolve:reject:)
     dynamic func isWidgetVisible(widgetId: String?, resolve:RCTPromiseResolveBlock, reject:RCTPromiseRejectBlock) {
         resolve(Didomi.shared.isWidgetVisible(parameters: DidomiWidgetParameters(widgetID: widgetId, layerName: nil)))
+    }
+
+    /// Present the consent UI received with the last `onConsentUIReady` event (manual mode) from the top-most view controller.
+    @objc(showConsentUI:reject:)
+    dynamic func showConsentUI(resolve:RCTPromiseResolveBlock, reject:RCTPromiseRejectBlock) {
+        DispatchQueue.main.async { [weak self] in
+            self?.presentPendingConsentUI()
+        }
+        resolve(0)
     }
 
     @objc(hidePreferences:reject:)
@@ -854,7 +873,10 @@ extension RNDidomi {
                 "on_hide_widget",
                 "on_widget_switch_layer",
                 "on_widget_custom_action",
-                "on_widget_error"
+                "on_widget_error",
+                // Manual consent UI
+                "on_consent_ui_ready",
+                "on_consent_ui_finished"
         ])
         vendorStatusListeners.forEach {
             eventsSet.insert("on_vendor_status_change_\($0)")
@@ -1084,7 +1106,110 @@ extension RNDidomi {
             self?.dispatchEvent(withName: "on_widget_error", body: result)
         }
 
+        didomiEventListener.onConsentUIReady = { [weak self] event in
+            guard self?.isManualConsentUIMode == true else { return }
+            self?.runOnMainThread {
+                self?.onConsentUIReady(controller: event?.viewController)
+            }
+        }
+
+        didomiEventListener.onConsentUIFinished = { [weak self] event in
+            guard self?.isManualConsentUIMode == true else { return }
+            self?.runOnMainThread {
+                self?.onConsentUIFinished(controller: event?.viewController)
+            }
+        }
+
         Didomi.shared.addEventListener(listener: didomiEventListener)
+    }
+
+    private func runOnMainThread(_ block: @escaping () -> Void) {
+        if Thread.isMainThread {
+            block()
+        } else {
+            DispatchQueue.main.async(execute: block)
+        }
+    }
+
+    private func onConsentUIReady(controller: UIViewController?) {
+        pendingConsentController = controller
+        // A consent UI presented by the bridge is still visible (e.g. preferences opened from the notice): present the new one right away
+        if isDisplayingConsentUI() {
+            presentPendingConsentUI()
+        }
+        dispatchEvent(withName: "on_consent_ui_ready", body: "")
+    }
+
+    private func onConsentUIFinished(controller: UIViewController?) {
+        if let controller = controller {
+            if pendingConsentController === controller {
+                pendingConsentController = nil
+            }
+            // Dismiss only what the bridge presented, before forwarding the event, and forget it before dismissing it:
+            // dismissing a controller of the SDK can make it trigger this event again
+            if let index = displayedConsentControllers.firstIndex(where: { $0 === controller }) {
+                displayedConsentControllers.remove(at: index)
+                dismissConsentController(controller)
+            }
+        } else {
+            // No controller in the event: end the whole session
+            pendingConsentController = nil
+            let controllers = displayedConsentControllers
+            displayedConsentControllers.removeAll()
+            controllers.forEach { dismissConsentController($0) }
+        }
+        dispatchEvent(withName: "on_consent_ui_finished", body: "")
+    }
+
+    /// Dismiss a consent UI presented by the bridge, once its presentation is over if it is still animating
+    private func dismissConsentController(_ controller: UIViewController) {
+        if let coordinator = controller.transitionCoordinator {
+            coordinator.animate(alongsideTransition: nil) { [weak self] _ in self?.dismissConsentController(controller) }
+            return
+        }
+        // Ask the presenting controller: dismissing a controller that presented another one would only dismiss the latter.
+        // This also dismisses the controllers presented over it, whose finished event the SDK may skip: forget them
+        controller.presentingViewController?.dismiss(animated: true) { [weak self] in
+            self?.displayedConsentControllers.removeAll { $0.presentingViewController == nil }
+        }
+    }
+
+    private func isDisplayingConsentUI() -> Bool {
+        displayedConsentControllers.removeAll { $0.presentingViewController == nil }
+        return !displayedConsentControllers.isEmpty
+    }
+
+    /// Present the pending consent UI from the top-most view controller. Must be called on the main thread.
+    private func presentPendingConsentUI() {
+        guard let controller = pendingConsentController else {
+            print("Didomi - showConsentUI: no consent UI to display, wait for the on_consent_ui_ready event")
+            return
+        }
+        guard controller.presentingViewController == nil else { return }
+        guard let presenter = RCTPresentedViewController() else {
+            print("Didomi - showConsentUI: no view controller to present the consent UI")
+            return
+        }
+        // UIKit rejects a presentation while the top-most controller is being presented or dismissed: present once the
+        // transition is over: retry on the next main loop turn, once UIKit has updated the hierarchy
+        if let coordinator = presenter.transitionCoordinator ?? presenter.presentedViewController?.transitionCoordinator {
+            coordinator.animate(alongsideTransition: nil) { [weak self] _ in
+                DispatchQueue.main.async { self?.presentPendingConsentUI() }
+            }
+            return
+        }
+        if presenter.isBeingPresented || presenter.isBeingDismissed || presenter.presentedViewController != nil {
+            DispatchQueue.main.async { [weak self] in self?.presentPendingConsentUI() }
+            return
+        }
+        displayedConsentControllers.removeAll { $0.presentingViewController == nil }
+        displayedConsentControllers.append(controller)
+        // The controller stays pending until it is displayed, so that a failed presentation can be retried
+        presenter.present(controller, animated: true) { [weak self] in
+            if self?.pendingConsentController === controller {
+                self?.pendingConsentController = nil
+            }
+        }
     }
 
     /// Observation state works with both the legacy bridge and Bridgeless mode.
@@ -1097,7 +1222,28 @@ extension RNDidomi {
     // Build parameters object used when calling `initialize`.
     private func buildDidomiInitializeParameters(from jsonString: String) throws -> DidomiInitializeParameters {
         let json = try jsonString.toJSON()
-        
+
+        let handleConsentUIAutomatically = json["handleConsentUIAutomatically"] as? Bool ?? true
+        if !handleConsentUIAutomatically {
+            // The iOS SDK has no initializer combining the manual mode with sdkPath / apiPath: the manual mode wins
+            if json["sdkPath"] is String || json["apiPath"] is String {
+                print("Didomi - Warning: sdkPath and apiPath are ignored on iOS when handleConsentUIAutomatically is false")
+            }
+            return DidomiInitializeParameters(
+                apiKey: json["apiKey"] as? String ?? "",
+                localConfigurationPath: json["localConfigurationPath"] as? String,
+                remoteConfigurationURL: json["remoteConfigurationURL"] as? String,
+                providerID: json["providerId"] as? String,
+                disableDidomiRemoteConfig: json["disableDidomiRemoteConfig"] as? Bool ?? false,
+                languageCode: json["languageCode"] as? String ?? Locale.current.languageCode ?? "",
+                noticeID: json["noticeId"] as? String,
+                countryCode: json["countryCode"] as? String,
+                regionCode: json["regionCode"] as? String,
+                isUnderage: json["isUnderage"] as? Bool ?? false,
+                handleConsentUIAutomatically: false
+            )
+        }
+
         return DidomiInitializeParameters(
             apiKey: json["apiKey"] as? String ?? "",
             localConfigurationPath: json["localConfigurationPath"] as? String,

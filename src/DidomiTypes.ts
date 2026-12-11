@@ -83,6 +83,17 @@ export enum DidomiEventType {
     WIDGET_SWITCH_LAYER = "on_widget_switch_layer",
     WIDGET_CUSTOM_ACTION = "on_widget_custom_action",
     WIDGET_ERROR = "on_widget_error",
+    // Manual consent UI (only triggered when `handleConsentUIAutomatically` is `false`)
+    /**
+     * The consent UI is ready to be displayed: call {@link Didomi.showConsentUI} to display it.
+     * Only triggered when `handleConsentUIAutomatically` is `false` in {@link DidomiInitializeParameters}.
+     */
+    CONSENT_UI_READY = "on_consent_ui_ready",
+    /**
+     * The consent UI was dismissed: the bridge already removed the UI it displayed with {@link Didomi.showConsentUI}.
+     * Only triggered when `handleConsentUIAutomatically` is `false` in {@link DidomiInitializeParameters}.
+     */
+    CONSENT_UI_FINISHED = "on_consent_ui_finished",
 }
 
 export interface Vendor {
@@ -447,6 +458,25 @@ export interface DidomiInitializeParameters {
    * @property
    */
   apiPath?: string;
+  /**
+   * If set to `false`, the SDK does not display the consent UI (notice, preferences) by itself (`true` by default).
+   * Instead, {@link DidomiEventType.CONSENT_UI_READY} is triggered when the consent UI is ready: call
+   * {@link Didomi.showConsentUI} to display it, for instance once the app is ready to show it.
+   * {@link DidomiEventType.CONSENT_UI_FINISHED} is triggered when the consent UI is dismissed: the UI displayed
+   * by {@link Didomi.showConsentUI} is then removed automatically.
+   * To dismiss the consent UI from the app, call {@link Didomi.hideNotice} / {@link Didomi.hidePreferences}.
+   *
+   * - Android: manual mode requires the Web SDK UI (`notice.enableWebView` in the configuration). Otherwise the SDK
+   *   displays its native UI automatically, the consent UI events are not triggered, and an error event is triggered
+   *   at initialization. The UI events are triggered once per UI session (the notice and the preferences share the same view).
+   * - iOS: works with both the native and the Web SDK UI. A {@link DidomiEventType.CONSENT_UI_READY} event is
+   *   triggered for each screen the SDK would present (e.g. the preferences over the notice): while a consent UI
+   *   displayed with {@link Didomi.showConsentUI} is visible, the next one is displayed right away.
+   *   `sdkPath` and `apiPath` cannot be combined with the manual mode on iOS: they are ignored (with a warning)
+   *   when this parameter is `false`.
+   * @property
+   */
+  handleConsentUIAutomatically?: boolean;
 }
 
 /**

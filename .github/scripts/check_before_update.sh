@@ -5,25 +5,6 @@
 # exit with error if no update available (abort pipeline)
 #----------------------------------------------------------
 
-# Get last version from pod
-pod_last_version() {
-  version=""
-  temp_file=$(mktemp)
-  pod trunk info Didomi-XCFramework > "$temp_file"
-  
-  while IFS= read -r line; do
-    if [[ "$line" =~ ^[[:space:]]*-[[:space:]]*([0-9]+\.[0-9]+\.[0-9]+) ]]; then
-      current_version="${BASH_REMATCH[1]}"
-      if [[ -z "$version" || $(printf '%s\n' "$version" "$current_version" | sort -V | tail -n1) == "$current_version" ]]; then
-        version=$current_version
-      fi
-    fi
-  done < "$temp_file"
-  
-  rm "$temp_file"
-  echo "$version"
-}
-
 changes=0
 
 # Check android SDK Version
@@ -55,7 +36,7 @@ if [[ -z $currentVersion ]]; then
   exit 1
 fi
 
-lastVersion=$(pod_last_version)
+lastVersion=$(bash .github/scripts/extract_ios_sdk_last_version.sh)
 if [[ -z $lastVersion ]]; then
   echo "Error while getting iOS SDK version"
   exit 1

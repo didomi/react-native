@@ -80,6 +80,7 @@ abstract class DidomiModuleSpec(reactContext: ReactApplicationContext) :
     open fun showWidget(widgetId: String?, layerName: String?, promise: Promise): Unit = stub()
     open fun hideWidget(promise: Promise): Unit = stub()
     open fun isWidgetVisible(widgetId: String?, promise: Promise): Unit = stub()
+    open fun showConsentUI(promise: Promise): Unit = stub()
     open fun isError(promise: Promise): Unit = stub()
     open fun isReady(promise: Promise): Unit = stub()
     open fun clearUser(promise: Promise): Unit = stub()

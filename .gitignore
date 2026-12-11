@@ -86,3 +86,6 @@ index.android.bundle
 
 # AI generated files
 CLAUDE.md
+
+# Didomi iOS SDK downloaded by react-native-didomi.podspec
+ios/Frameworks/

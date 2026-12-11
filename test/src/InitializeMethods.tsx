@@ -125,6 +125,22 @@ export default function InitializeMethods(props: InitializeProps) {
       />
 
       <MethodCall
+        name="Initialize manual consent UI"
+        call={async() => {
+          callInitializeWithParameters({
+              apiKey: "9bf8a7e4-db9a-4ff2-a45c-ab7d2b6eadba",
+              // Local configuration using the Web SDK UI, required by the manual mode on Android
+              localConfigurationPath: Platform.OS === 'ios' ? "didomi_config_widgets" : "didomi_config_widgets.json",
+              disableDidomiRemoteConfig: true,
+              handleConsentUIAutomatically: false
+          });
+        }}
+        test={() => {
+          return true;
+        }}
+      />
+
+      <MethodCall
         name="Initialize custom regulation"
         call={async() => {
           callInitializeWithParameters({

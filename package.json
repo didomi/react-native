@@ -18,6 +18,7 @@
     "!lib/typescript/test",
     "!android/build",
     "!ios/build",
+    "!ios/Frameworks",
     "!**/__tests__",
     "!**/__fixtures__",
     "!**/__mocks__",

@@ -726,6 +726,18 @@ export const Didomi = {
   hideWidget: (): Promise<void> => RNDidomi.hideWidget(),
 
   /**
+   *  Display the consent UI received with the last {@link DidomiEventType.CONSENT_UI_READY} event, in manual mode
+   *  (`handleConsentUIAutomatically` set to `false` in {@link DidomiInitializeParameters}).
+   *  - Android: the consent view is added full screen to the current activity, and the Back button navigates in the consent UI.
+   *  - iOS: the consent view controller is presented from the top-most view controller.
+   *
+   *  It is removed automatically when {@link DidomiEventType.CONSENT_UI_FINISHED} is triggered.
+   *  To dismiss it from the app, call {@link hideNotice} / {@link hidePreferences}.
+   *  Does nothing if there is no consent UI ready to be displayed.
+   */
+  showConsentUI: (): Promise<void> => RNDidomi.showConsentUI(),
+
+  /**
    *  Remove all consents for the user
    */
   reset: (): Promise<void> => RNDidomi.reset(),

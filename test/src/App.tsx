@@ -82,6 +82,8 @@ function App() {
     registerListener(DidomiEventType.WIDGET_SWITCH_LAYER);
     registerListener(DidomiEventType.WIDGET_CUSTOM_ACTION);
     registerListener(DidomiEventType.WIDGET_ERROR);
+    registerListener(DidomiEventType.CONSENT_UI_READY);
+    registerListener(DidomiEventType.CONSENT_UI_FINISHED);
   }, [registerListener]);
 
   React.useEffect(() => {

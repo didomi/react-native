@@ -75,5 +75,9 @@ enum class EventTypes(val event: String) {
     HIDE_WIDGET("on_hide_widget"),
     WIDGET_SWITCH_LAYER("on_widget_switch_layer"),
     WIDGET_CUSTOM_ACTION("on_widget_custom_action"),
-    WIDGET_ERROR("on_widget_error")
+    WIDGET_ERROR("on_widget_error"),
+
+    // Manual consent UI
+    CONSENT_UI_READY("on_consent_ui_ready"),
+    CONSENT_UI_FINISHED("on_consent_ui_finished")
 }

@@ -106,3 +106,26 @@ describe('test widget listeners', () => {
     expect(registered).toContain('on_widget_error');
   });
 });
+
+describe('test consent UI listeners', () => {
+  it.each([
+    DidomiEventType.CONSENT_UI_READY,
+    DidomiEventType.CONSENT_UI_FINISHED,
+  ])('add and remove %s listener', (eventType) => {
+    const callback = () => {};
+    DidomiListener.addEventListener(eventType, callback);
+    expect(DidomiListener.listeners.get(eventType).length).toBe(1);
+    DidomiListener.removeEventListener(eventType, callback);
+    expect(DidomiListener.listeners.get(eventType).length).toBe(0);
+  });
+
+  it('registers the consent UI events with the native event emitter', () => {
+    DidomiListener.eventEmitter.addListener = jest.fn();
+    DidomiListener.init();
+    const registered = (
+      DidomiListener.eventEmitter.addListener as jest.Mock
+    ).mock.calls.map((call) => call[0]);
+    expect(registered).toContain('on_consent_ui_ready');
+    expect(registered).toContain('on_consent_ui_finished');
+  });
+});

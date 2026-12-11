@@ -256,6 +256,36 @@ class DidomiUITests: XCTestCase {
     assertResult(in: app, name: "ready", expected: "SDK STATUS: READY")
   }
 
+  func testShowConsentUI() throws {
+    let app = initApp()
+
+    tapButton(in: app, name: "Initialize manual consent UI")
+    assertResult(in: app, name: "Initialize manual consent UI", expected: "Initialize manual consent UI-OK")
+    assertResult(in: app, name: "ready", expected: "SDK STATUS: READY")
+
+    // The test app displays the consent UI when it is ready, then hides it 5 seconds later
+    tapButton(in: app, name: "showConsentUI")
+    assertResult(in: app, name: "showConsentUI", expected: "showConsentUI-OK")
+
+    // The consent UI is presented by the bridge on top of the app
+    XCTAssertTrue(app.webViews.firstMatch.waitForExistence(timeout: 20))
+    testLastEvent(app: app, name: "on_consent_ui_finished", timeout: 15)
+    testLastEvent(app: app, name: "on_consent_ui_ready")
+
+    // The app was initialized in manual mode: restart it to restore the default notice for the other tests
+    app.terminate()
+    app.activate()
+    assertResult(in: app, name: "ready", expected: "SDK STATUS: READY")
+
+    // The restart lost the setupUI call made by testSetupUI, which the following tests (showNotice...) rely on:
+    // call it again, and close the notice it displays
+    tapButton(in: app, name: "reset")
+    tapButton(in: app, name: "setupUI")
+    let noticeButton = app.staticTexts["Agree & Close"]
+    noticeButton.waitAndTap()
+    testLastEvent(app: app, name: "on_hide_notice")
+  }
+
   func testVendorStatusListener() throws {
     let app = initApp()
     tapButton(in: app, name: "reset")
