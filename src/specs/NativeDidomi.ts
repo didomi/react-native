@@ -42,6 +42,7 @@ export interface Spec extends TurboModule {
   showWidget(widgetId: string | null, layerName: string | null): Promise<void>;
   hideWidget(): Promise<void>;
   isWidgetVisible(widgetId: string | null): Promise<boolean>;
+  showConsentUI(): Promise<void>;
 
   isConsentRequired(): Promise<boolean>;
   shouldUserStatusBeCollected(): Promise<boolean>;

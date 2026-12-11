@@ -132,6 +132,29 @@ export default function Methods(props: MethodsProps) {
       />
 
       <MethodCall
+        name="showConsentUI"
+        call={async () => {
+          // Manual mode (see "Initialize manual consent UI"): display the consent UI once it is ready.
+          // It covers the app, so it is hidden automatically after a few seconds.
+          const onConsentUIReady = () => {
+            Didomi.removeEventListener(DidomiEventType.CONSENT_UI_READY, onConsentUIReady);
+            Didomi.showConsentUI();
+            setTimeout(() => {
+              Didomi.hideNotice();
+            }, 5000);
+          };
+          Didomi.addEventListener(DidomiEventType.CONSENT_UI_READY, onConsentUIReady);
+          // Make sure the notice has to be displayed, then let the SDK display it
+          // (setupUI is required on iOS: showNotice alone does nothing before it)
+          await Didomi.reset();
+          Didomi.setupUI();
+        }}
+        test={() => {
+          return true;
+        }}
+      />
+
+      <MethodCall
         name="Listen ipromote Vendor status"
         call={()=> {
           // Remove only the ipromote vendor listener if it exists, then add it

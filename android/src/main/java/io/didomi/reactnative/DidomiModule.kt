@@ -2,6 +2,11 @@
 package io.didomi.reactnative
 
 import android.util.Log
+import android.view.View
+import android.view.ViewGroup
+import android.webkit.WebView
+import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
 import androidx.fragment.app.FragmentActivity
 import com.facebook.react.bridge.*
 import com.facebook.react.bridge.UiThreadUtil.runOnUiThread
@@ -263,7 +268,24 @@ class DidomiModule(reactContext: ReactApplicationContext) : DidomiModuleSpec(rea
         override fun widgetCustomAction(event: WidgetCustomActionEvent) = prepareWidgetCustomActionEvent(event)
 
         override fun widgetError(event: WidgetErrorEvent) = prepareWidgetErrorEvent(event)
+
+        /**
+         * The consent UI is ready to be displayed (manual mode, see [showConsentUI])
+         */
+        override fun consentUIReady(event: ConsentUIReadyEvent) = onConsentUIReady(event)
+
+        /**
+         * The consent UI should be dismissed (manual mode, see [showConsentUI])
+         */
+        override fun consentUIFinished(event: ConsentUIFinishedEvent) = onConsentUIFinished(event)
     }
+
+    /** Consent UI received with the last [ConsentUIReadyEvent], displayed by [showConsentUI] (manual mode) */
+    private var pendingConsentView: View? = null
+    /** Consent UI currently displayed by [showConsentUI] */
+    private var displayedConsentView: View? = null
+    /** Back callback registered while [displayedConsentView] is displayed */
+    private var consentUIBackCallback: OnBackPressedCallback? = null
 
     private val vendorStatusListeners: MutableSet<String> = mutableSetOf()
     private val syncAcknowledgedCallbacks: MutableMap<Int, () -> Boolean> = mutableMapOf()
@@ -1010,6 +1032,13 @@ class DidomiModule(reactContext: ReactApplicationContext) : DidomiModuleSpec(rea
     }
 
     @ReactMethod
+    override fun showConsentUI(promise: Promise) {
+        resolveOnUiThread(promise, "showConsentUI", "An error occurred while showing the consent UI") {
+            displayPendingConsentUI()
+        }
+    }
+
+    @ReactMethod
     override fun reset(promise: Promise) {
         try {
             Didomi.getInstance().reset()
@@ -1282,6 +1311,103 @@ class DidomiModule(reactContext: ReactApplicationContext) : DidomiModuleSpec(rea
         prepareEvent(eventName, params)
     }
 
+    /** Run [block] right away on the UI thread, or post it there from another thread */
+    private fun runOnUiThreadNow(block: () -> Unit) {
+        if (UiThreadUtil.isOnUiThread()) block() else runOnUiThread(block)
+    }
+
+    private fun onConsentUIReady(event: ConsentUIReadyEvent) = runOnUiThreadNow {
+        pendingConsentView = event.uiEvent.view
+        // A consent UI displayed by the bridge is still visible: display the new one right away
+        if (displayedConsentView != null) {
+            displayPendingConsentUI()
+        }
+        prepareEvent(EventTypes.CONSENT_UI_READY.event, null)
+    }
+
+    private fun onConsentUIFinished(event: ConsentUIFinishedEvent) = runOnUiThreadNow {
+        val view = event.uiEvent.view
+        // The bridge owns the view (the JS app cannot access it): remove it and release it
+        view?.let {
+            removeConsentView(it)
+            if (!callConsentViewMethod(it, "cleanup")) {
+                (it as? WebView)?.destroy()
+            }
+        }
+        if (pendingConsentView === view) {
+            pendingConsentView = null
+        }
+        prepareEvent(EventTypes.CONSENT_UI_FINISHED.event, null)
+    }
+
+    /**
+     * Add the pending consent UI full screen to the current activity, and intercept Back while it is displayed.
+     * Must be called on the main thread.
+     */
+    private fun displayPendingConsentUI() {
+        val view = pendingConsentView
+        if (view == null) {
+            Log.w("showConsentUI", "No consent UI to display: wait for the ${EventTypes.CONSENT_UI_READY.event} event")
+            return
+        }
+        val activity = reactContext.currentActivity
+        if (activity == null) {
+            Log.w("showConsentUI", "No activity to display the consent UI")
+            return
+        }
+        val content = activity.findViewById<ViewGroup>(android.R.id.content)
+        if (view.parent === content) return
+
+        displayedConsentView?.takeIf { it !== view }?.let { removeConsentView(it) }
+        (view.parent as? ViewGroup)?.removeView(view)
+        content.addView(view, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        displayedConsentView = view
+
+        consentUIBackCallback?.remove()
+        consentUIBackCallback = (activity as? ComponentActivity)?.let {
+            val callback = object : OnBackPressedCallback(true) {
+                // The consent notice cannot be dismissed with Back (as in automatic mode): always consume it
+                override fun handleOnBackPressed() {
+                    callConsentViewMethod(view, "handleBackNavigation")
+                }
+            }
+            it.onBackPressedDispatcher.addCallback(callback)
+            callback
+        }
+    }
+
+    /**
+     * Call a public method of `io.didomi.sdk.webview.DidomiConsentWebView` (`cleanup` or `handleBackNavigation`) by reflection:
+     * the class is obfuscated in Android SDK 2.56.0 (not kept), so it cannot be referenced by name.
+     * When the method is not available, the WebView is destroyed instead of cleaned up, and Back is only consumed.
+     * @return true if the method was called
+     */
+    private fun callConsentViewMethod(view: View, methodName: String): Boolean {
+        return try {
+            view.javaClass.getMethod(methodName).invoke(view)
+            true
+        } catch (e: NoSuchMethodException) {
+            Log.w("showConsentUI", "$methodName is not available on the consent view")
+            false
+        } catch (e: Exception) {
+            Log.e("showConsentUI", "Error while calling $methodName on the consent view", e)
+            false
+        }
+    }
+
+    /**
+     * Remove a consent UI from its parent and stop intercepting Back if it was displayed by [showConsentUI].
+     * Must be called on the main thread.
+     */
+    private fun removeConsentView(view: View) {
+        (view.parent as? ViewGroup)?.removeView(view)
+        if (displayedConsentView === view) {
+            displayedConsentView = null
+            consentUIBackCallback?.remove()
+            consentUIBackCallback = null
+        }
+    }
+
     /**
      * Run [block] on the UI thread, then resolve the [promise] (or reject it if [block] throws).
      * The block runs later on the UI thread, so its exceptions (e.g. DidomiNotReadyException) must be
@@ -1319,7 +1445,8 @@ class DidomiModule(reactContext: ReactApplicationContext) : DidomiModuleSpec(rea
             regionCode = jsonObject.opt("regionCode")?.toString(),
             isUnderage = (jsonObject.opt("isUnderage") as? Boolean) ?: false,
             sdkPath = jsonObject.opt("sdkPath")?.toString(),
-            apiPath = jsonObject.opt("apiPath")?.toString()
+            apiPath = jsonObject.opt("apiPath")?.toString(),
+            handleConsentUIAutomatically = (jsonObject.opt("handleConsentUIAutomatically") as? Boolean) ?: true
         )
     }
 
